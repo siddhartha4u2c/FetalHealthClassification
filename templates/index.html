@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+{% block title %}Predict — CTG Triage{% endblock %}
+
+{% block extra_head %}
+<style>
+  .layout { display: grid; grid-template-columns: 1fr 360px; gap: 36px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: #fff;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+  }
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--paper-line);
+  }
+  .panel-head h2 {
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+    color: var(--ink-soft);
+  }
+  .fill-btn {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    background: none;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 4px 10px;
+    cursor: pointer;
+    color: var(--ink-soft);
+  }
+  .fill-btn:hover { border-color: var(--ink); color: var(--ink); }
+
+  .field-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+  }
+  @media (max-width: 640px) { .field-grid { grid-template-columns: 1fr; } }
+
+  .field {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--paper-line);
+    border-right: 1px solid var(--paper-line);
+  }
+  .field-grid .field:nth-child(2n) { border-right: none; }
+
+  .field label {
+    display: block;
+    font-size: 0.84rem;
+    font-weight: 500;
+    margin-bottom: 2px;
+  }
+  .field .help {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--ink-soft);
+    margin-bottom: 6px;
+  }
+  .field input[type="number"] {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 0.95rem;
+    padding: 6px 8px;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .field input[type="number"]:focus {
+    outline: none;
+    border-color: var(--ink);
+    background: #fff;
+  }
+  .field .range-tag {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    color: #9a9484;
+    margin-top: 3px;
+  }
+
+  .submit-row { padding: 18px; }
+  .predict-btn {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 0.88rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 13px;
+    background: var(--ink);
+    color: #fff;
+    border: none;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .predict-btn:hover { background: #0e1924; }
+  .predict-btn:disabled { background: #9aa3ab; cursor: wait; }
+
+  /* Result panel */
+  .result-panel { position: sticky; top: 24px; }
+  .result-empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+  .result-empty svg { margin-bottom: 14px; opacity: 0.5; }
+
+  .result-body { padding: 20px; }
+  .result-label {
+    font-family: var(--serif);
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin: 0 0 6px;
+  }
+  .result-desc { font-size: 0.88rem; color: var(--ink-soft); line-height: 1.5; margin-bottom: 18px; }
+
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 2px;
+    margin-bottom: 12px;
+  }
+
+  .prob-row { margin-bottom: 10px; }
+  .prob-label {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    margin-bottom: 3px;
+  }
+  .prob-track {
+    height: 8px;
+    background: var(--paper-line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .prob-fill { height: 100%; border-radius: 4px; transition: width 0.4s ease; }
+
+  .trace-wrap {
+    border-top: 1px solid var(--paper-line);
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+  .trace-wrap svg { width: 100%; height: 50px; display: block; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="eyebrow">Cardiotocography &middot; Decision Tree Classifier</div>
+<h1 class="page-title">Fetal Health Prediction</h1>
+<p class="lede">
+  Enter cardiotocogram (CTG) readings below to classify the trace as Normal, Suspect,
+  or Pathological. The model is a tuned decision tree trained on 2,126 labeled CTG
+  exams — see the <a href="/dashboard">full analysis</a> for methodology and performance.
+</p>
+
+<div class="layout" style="margin-top: 28px;">
+  <div class="panel">
+    <div class="panel-head">
+      <h2>CTG Input Parameters</h2>
+      <button class="fill-btn" id="fillSample" type="button">Load median values</button>
+    </div>
+    <form id="predictForm">
+      <div class="field-grid">
+        {% for f in form_fields %}
+        <div class="field">
+          <label for="{{ f.name }}">{{ f.label }}</label>
+          <div class="help">{{ f.help }}</div>
+          <input type="number" step="any" id="{{ f.name }}" name="{{ f.name }}"
+                 value="{{ f.default }}" required>
+          <div class="range-tag">observed range: {{ f.min }} – {{ f.max }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="submit-row">
+        <button type="submit" class="predict-btn" id="submitBtn">Run Classification</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="panel result-panel">
+    <div class="panel-head"><h2>Result</h2></div>
+    <div id="resultArea">
+      <div class="result-empty">
+        <svg width="40" height="26" viewBox="0 0 40 26" xmlns="http://www.w3.org/2000/svg">
+          <polyline points="0,13 8,13 11,4 15,22 19,13 40,13" fill="none" stroke="#1A2B3C" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <div>Run a classification to see the predicted outcome and class probabilities.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const form = document.getElementById('predictForm');
+const resultArea = document.getElementById('resultArea');
+const submitBtn = document.getElementById('submitBtn');
+
+const colorMap = { Normal: '#2E7D32', Suspect: '#B8740A', Pathological: '#B0271E' };
+const bgMap = { Normal: '#EAF3EA', Suspect: '#FBF1DF', Pathological: '#FBEAE8' };
+
+document.getElementById('fillSample').addEventListener('click', () => {
+  form.querySelectorAll('input[type=number]').forEach(inp => {
+    inp.value = inp.defaultValue;
+  });
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Classifying…';
+
+  const data = {};
+  new FormData(form).forEach((v, k) => data[k] = v);
+
+  try {
+    const res = await fetch('/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    const out = await res.json();
+    if (out.error) throw new Error(out.error);
+    renderResult(out);
+  } catch (err) {
+    resultArea.innerHTML = `<div class="result-body"><div class="result-desc">Error: ${err.message}</div></div>`;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Run Classification';
+  }
+});
+
+function renderResult(out) {
+  const color = out.color;
+  const bg = bgMap[out.label] || '#eee';
+
+  let probRows = '';
+  for (const [label, pct] of Object.entries(out.probabilities)) {
+    probRows += `
+      <div class="prob-row">
+        <div class="prob-label"><span>${label}</span><span>${pct}%</span></div>
+        <div class="prob-track"><div class="prob-fill" style="width:${pct}%; background:${colorMap[label]}"></div></div>
+      </div>`;
+  }
+
+  resultArea.innerHTML = `
+    <div class="result-body">
+      <span class="badge" style="background:${bg}; color:${color}">Class ${out.prediction}</span>
+      <h3 class="result-label" style="color:${color}">${out.label}</h3>
+      <div class="result-desc">${out.description}</div>
+      ${probRows}
+      <div class="trace-wrap">
+        ${traceSVG(color)}
+      </div>
+    </div>`;
+}
+
+function traceSVG(color) {
+  // Decorative CTG-style trace whose jaggedness echoes the predicted class
+  const points = Array.from({length: 24}, (_, i) => {
+    const x = (i / 23) * 360;
+    const y = 25 + Math.sin(i * 0.9) * 8 + (Math.random() - 0.5) * 6;
+    return `${x},${y}`;
+  }).join(' ');
+  return `<svg viewBox="0 0 360 50"><polyline points="${points}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+</script>
+{% endblock %}
